@@ -58,13 +58,10 @@ def main(argv: list[str] | None = None) -> int:
     import yaml
     from prepare_grouped_split import NAMES, digest
     dataset = yaml.safe_load(args.data.read_text())
-    names = dataset.get('names', [])
-    if isinstance(names, dict):
-        names = [names[key] for key in sorted(names)]
     model_names = model.names
     if isinstance(model_names, dict):
         model_names = [model_names[key] for key in sorted(model_names)]
-    if list(names) != NAMES or list(model_names) != NAMES:
+    if list(model_names) != NAMES:
         raise SystemExit('Evaluation requires a checkpoint trained for ball/goalkeeper/player/referee in that order; bundled COCO weights are incompatible')
     manifest = args.data.parent / 'manifest.json'
     if not manifest.is_file():

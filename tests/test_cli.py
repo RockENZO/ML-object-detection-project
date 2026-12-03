@@ -25,12 +25,12 @@ class CliTests(unittest.TestCase):
         self.video.touch()
         self.data = self.root / "data.yaml"
         self.data.write_text(json.dumps({'path':str(self.root), 'names':['ball','goalkeeper','player','referee'], 'test':'test/images'}), encoding="utf-8")
-        from prepare_grouped_split import digest
+        from prepare_grouped_split import NAMES, digest
         (self.root/'test/images').mkdir(parents=True)
         (self.root/'test/labels').mkdir(parents=True)
         image=self.root/'test/images/test.jpg'; image.write_bytes(b'test')
         label=self.root/'test/labels/test.txt';label.write_text('0 .5 .5 .1 .1')
-        (self.root/'manifest.json').write_text(json.dumps({'records':[dict(split='test',group='group',image='test.jpg',label='test.txt',image_sha256=digest(image),label_sha256=digest(label))]}))
+        (self.root/'manifest.json').write_text(json.dumps({'names':NAMES, 'records':[dict(split='test',group='group',image='test.jpg',label='test.txt',image_sha256=digest(image),label_sha256=digest(label))]}))
         self.yolo = Mock()
         self.yolo.return_value.val.return_value.summary.return_value = []
         self.yolo.return_value.names = {0:"ball",1:"goalkeeper",2:"player",3:"referee"}
@@ -127,6 +127,14 @@ class CliTests(unittest.TestCase):
         manifest['records'][0]['label']='other.txt';path.write_text(json.dumps(manifest))
         with self.assertRaisesRegex(SystemExit, 'label'):
             yolo_inference.main(['--model', str(self.model), 'evaluate', '--data', str(self.data), '--output-dir', str(self.root/'out')])
+        self.yolo.return_value.val.assert_not_called()
+
+    def test_yaml_class_count_mismatch_stops_before_evaluation(self):
+        dataset = json.loads(self.data.read_text())
+        self.data.write_text(json.dumps({**dataset, 'nc': 3}))
+        with self.assertRaisesRegex(SystemExit, 'class count'):
+            yolo_inference.main(['--model', str(self.model), 'evaluate',
+                                 '--data', str(self.data), '--output-dir', str(self.root / 'out')])
         self.yolo.return_value.val.assert_not_called()
 
     def test_coco_checkpoint_rejected(self):
