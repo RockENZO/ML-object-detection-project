@@ -5,10 +5,12 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 
-from prepare_grouped_split import digest
+from prepare_grouped_split import NAMES, digest
 
 
 def verify_test_inputs(dataset, split):
+    if not isinstance(dataset, dict):
+        raise ValueError('Invalid evaluation dataset YAML')
     # The model loader follows YAML's test path, not this manifest's split names.
     if dataset.get('test') != 'test/images':
         raise ValueError('Evaluation requires test: test/images from prepare_grouped_split.py')
@@ -18,8 +20,23 @@ def verify_test_inputs(dataset, split):
     root = Path(root_value)
     if not isinstance(split, dict) or not isinstance(split.get('records'), list):
         raise ValueError('Invalid grouped split manifest records')
+    if split.get('names') != NAMES:
+        raise ValueError('Split manifest class order differs from the football label schema')
+    names = dataset.get('names')
+    if isinstance(names, dict):
+        expected_names = dict(enumerate(NAMES))
+        if all(type(key) is int for key in names) and names == expected_names:
+            names = NAMES
+        elif names == {str(key): name for key, name in expected_names.items()}:
+            names = NAMES
+    if names != NAMES:
+        raise ValueError('Dataset YAML class IDs and order differ from the split manifest')
+    count = dataset.get('nc', len(NAMES))
+    if type(count) is not int or count != len(NAMES):
+        raise ValueError('Dataset YAML class count differs from the split manifest')
+
     records = split['records']
-    if any(not isinstance(r, dict) or r.get('split') not in ('train', 'val', 'test')
+    if any(not isinstance(r, dict) or r.get('split') not in ('train', 'val', 'test', 'quarantine')
            or not isinstance(r.get('group'), str) or not r['group'] for r in records):
         raise ValueError('Invalid grouped split manifest record')
     test_records = [r for r in records if r['split'] == 'test']
@@ -27,7 +44,7 @@ def verify_test_inputs(dataset, split):
         raise ValueError('Test split is empty')
     test_groups = {r['group'] for r in test_records}
     if test_groups & {r['group'] for r in records if r['split'] != 'test'}:
-        raise ValueError('Test groups overlap training/validation groups in manifest')
+        raise ValueError('Test groups overlap other split groups in manifest')
     expected = {'images': set(), 'labels': set()}
     for record in test_records:
         for key in ('image', 'label'):

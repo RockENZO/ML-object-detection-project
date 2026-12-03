@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from evaluation_contract import verify_test_inputs
-from prepare_grouped_split import digest
+from prepare_grouped_split import NAMES, digest
 
 
 class EvaluationContractTests(unittest.TestCase):
@@ -15,9 +15,28 @@ class EvaluationContractTests(unittest.TestCase):
             (self.root/'test'/name).mkdir(parents=True)
         image=self.root/'test/images/frame.jpg';image.write_bytes(b'synthetic image bytes')
         label=self.root/'test/labels/frame.txt';label.write_text('0 .5 .5 .1 .1\n')
-        self.dataset={'path':str(self.root), 'test':'test/images'}
-        self.split={'records':[dict(split='test',group='held-out',image='source/images/frame.jpg',
+        self.dataset={'path':str(self.root), 'test':'test/images', 'names':NAMES.copy(), 'nc':len(NAMES)}
+        self.split={'names':NAMES.copy(), 'records':[dict(split='test',group='held-out',image='source/images/frame.jpg',
             label='source/labels/frame.txt',image_sha256=digest(image),label_sha256=digest(label))]}
+
+    def test_frozen_class_schema_must_match(self):
+        mapped = dict(reversed(list(enumerate(NAMES))))
+        self.assertEqual(verify_test_inputs({**self.dataset, 'names': mapped}, self.split),
+                         self.split['records'])
+
+        for dataset in ({**self.dataset, 'names': list(reversed(NAMES))},
+                        {**self.dataset, 'names': dict(enumerate(NAMES, start=1))},
+                        {**self.dataset, 'names': {False: NAMES[0], **dict(enumerate(NAMES[1:], 1))}},
+                        {**self.dataset, 'nc': 3}, {**self.dataset, 'nc': 4.0}):
+            with self.subTest(dataset=dataset), self.assertRaisesRegex(ValueError, 'class'):
+                verify_test_inputs(dataset, self.split)
+        for names in (None, list(reversed(NAMES))):
+            with self.subTest(names=names), self.assertRaisesRegex(ValueError, 'class'):
+                verify_test_inputs(self.dataset, {**self.split, 'names': names})
+
+    def test_study_manifest_can_include_quarantined_groups(self):
+        self.split['records'].append(dict(split='quarantine', group='previously-tested'))
+        self.assertEqual(verify_test_inputs(self.dataset, self.split), self.split['records'][:1])
 
     def test_valid_handoff_and_changed_or_missing_artifacts(self):
         self.assertEqual(verify_test_inputs(self.dataset,self.split),self.split['records'])

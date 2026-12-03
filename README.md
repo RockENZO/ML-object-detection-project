@@ -80,8 +80,10 @@ Use the resulting `best.pt` checkpoint for a single, held-out **test** evaluatio
 python yolo_inference.py --model runs/grouped-baseline/train/weights/best.pt evaluate --data artifacts/grouped/data.yaml
 ```
 
-The evaluation CLI checks the frozen test images and labels against the split
-manifest. Every evaluation pass copies its verified test images and labels into
+The evaluation CLI checks the class IDs, class order and any declared class
+count alongside the frozen test images and labels. Study manifests can also
+contain quarantined groups, which stay outside evaluation. Each evaluation
+pass copies its verified test images and labels into
 a temporary directory. Ultralytics parses them there and any cache is removed
 with the temporary copy. Allow disk space for one copy of the test split. If an
 older evaluation left `test/labels.cache`, move it outside the test directory or
