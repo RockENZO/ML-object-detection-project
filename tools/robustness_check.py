@@ -61,9 +61,10 @@ def perturbed_dataset(source, destination, condition, seed=0):
             raise ValueError("Cannot read " + str(path))
         cv2.imwrite(str(images / (path.stem + ".png")), CONDITIONS[condition](image, rng))
     config = destination / "data.yaml"
+    # JSON strings are valid YAML double-quoted scalars, so backslashes and quotes survive.
     config.write_text(
-        'path: "%s"\ntrain: val/images\nval: val/images\nnc: 4\n'
-        'names: ["ball", "goalkeeper", "player", "referee"]\n' % destination
+        "path: %s\ntrain: val/images\nval: val/images\nnc: 4\n"
+        'names: ["ball", "goalkeeper", "player", "referee"]\n' % json.dumps(str(destination))
     )
     return config
 

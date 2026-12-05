@@ -56,6 +56,23 @@ class CorruptionTests(unittest.TestCase):
             self.assertEqual((out / "labels" / "a.txt").read_text(), "0 0.5 0.5 0.1 0.1\n")
             self.assertEqual((source / "val" / "images" / "a.jpg").read_bytes(), before)
 
+    def test_dataset_yaml_points_at_the_exact_destination(self):
+        import yaml
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "src"
+            (source / "val" / "images").mkdir(parents=True)
+            (source / "val" / "labels").mkdir(parents=True)
+            cv2.imwrite(str(source / "val" / "images" / "a.jpg"), self.image)
+            (source / "val" / "labels" / "a.txt").write_text("0 0.5 0.5 0.1 0.1\n")
+            # Backslashes (every Windows path) and quotes are YAML escapes inside "...".
+            for name in ("run\\temp", "C:\\Users\\val", 'say "hi"'):
+                destination = Path(tmp) / name
+                config = rc.perturbed_dataset(source, destination, "clean")
+                loaded = yaml.safe_load(config.read_text())
+                self.assertEqual(loaded["path"], str(destination), name)
+                self.assertEqual(loaded["names"], ["ball", "goalkeeper", "player", "referee"])
+
 
 if __name__ == "__main__":
     unittest.main()
