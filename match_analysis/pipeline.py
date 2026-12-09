@@ -244,6 +244,7 @@ def analyze(
         config.possession_persistence,
         config.possession_radius_m,
         config.ambiguity_margin_m,
+        max_gap=2.5 / config.sample_hz,
     )
     identities = {}
     shot = state["shot"]

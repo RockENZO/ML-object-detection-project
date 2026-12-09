@@ -59,6 +59,32 @@ class StateTests(unittest.TestCase):
         self.assertEqual(event["from_team"], "A")
         self.assertAlmostEqual(event["uncertainty"][0], 0.6)
 
+    def test_low_sample_rate_still_confirms_and_changes_possession(self):
+        # At 2 Hz every sample is 0.5 s apart; a fixed 0.25 s continuity gap
+        # reset the chain on every update, so control was never confirmed.
+        config = Config(sample_hz=2.0)
+        p = Possession(
+            config.possession_persistence,
+            config.possession_radius_m,
+            config.ambiguity_margin_m,
+            max_gap=2.5 / config.sample_hz,
+        )
+        teams = [p.update(t, (1, 1), people(), True)[0] for t in (0.0, 0.5, 1.0)]
+        self.assertEqual(teams, ["unknown", "A", "A"])
+        event = None
+        for t in (1.5, 2.0, 2.5):
+            _, change = p.update(t, (1, 1), people("B"), True)
+            event = event or change
+        self.assertEqual(event["from_team"], "A")
+        self.assertEqual(event["to_team"], "B")
+        self.assertAlmostEqual(event["timestamp"], 1.5)
+
+    def test_gap_longer_than_max_gap_resets_control(self):
+        p = Possession(max_gap=0.5)
+        p.update(0.0, (1, 1), people(), True)
+        self.assertEqual(p.update(0.5, (1, 1), people(), True)[0], "A")
+        self.assertEqual(p.update(1.1, (1, 1), people(), True)[0], "unknown")
+
     def test_missing_airborne_predicted_ambiguous_no_events(self):
         for mode in (
             "missing",
