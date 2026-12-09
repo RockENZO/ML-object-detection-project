@@ -108,8 +108,11 @@ class Motion:
 
 
 class Possession:
-    def __init__(self, persistence=0.5, radius=2.5, margin=1.0):
+    def __init__(self, persistence=0.5, radius=2.5, margin=1.0, max_gap=0.25):
+        # max_gap: longest interval between samples still treated as continuous
+        # control. Callers derive it from the sample rate (2.5 / sample_hz).
         self.persistence, self.radius, self.margin = persistence, radius, margin
+        self.max_gap = max_gap
         self.reset()
 
     def reset(self):
@@ -167,7 +170,7 @@ class Possession:
         if competitor is not None and competitor - nearest < self.margin:
             return unknown("contested_between_teams")
         if self.last_time is not None and (
-            t <= self.last_time or t - self.last_time > 0.25
+            t <= self.last_time or t - self.last_time > self.max_gap
         ):
             self.reset()
         self.last_time = t

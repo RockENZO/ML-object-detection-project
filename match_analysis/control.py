@@ -48,7 +48,7 @@ def export(output, config, video_end):
             continuous = (
                 prior is not None
                 and prior["shot"] == frame["shot"]
-                and 0 < frame["timestamp"] - prior["timestamp"] <= 0.25
+                and 0 < frame["timestamp"] - prior["timestamp"] <= 2.5 / config.sample_hz
             )
             ball_run = (ball_run if continuous else 0) + dt if observed else 0
             longest_ball = max(longest_ball, ball_run)
@@ -136,6 +136,7 @@ def recompute(source, output, refresh_airborne=False, propagate_teams=False):
         config.possession_persistence,
         config.possession_radius_m,
         config.ambiguity_margin_m,
+        max_gap=2.5 / config.sample_hz,
     )
     provenance = {
         str(p.relative_to(source)): digest(p)
