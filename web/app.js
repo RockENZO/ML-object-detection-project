@@ -17,6 +17,9 @@
   const NEUTRAL = '#c9d4e3';
 
   let D, frames, video, W, H, L, PW, names, colours;
+  // Longest step between samples that still counts as one continuous observation; set from
+  // the run's sample rate in main(), matching the analysis (2.5 / sample_hz, 0.25 s at 10 Hz).
+  let maxGap = 0.25;
   let last = { t: -1, w: 0, h: 0, key: '' };
   let heat = null;
   let notesKey = '';
@@ -81,7 +84,7 @@
     const f = frames[i];
     const n = frames[i + 1];
     let k = 0;
-    if (n && n.s === f.s && n.e && f.e && n.t - f.t <= 0.25 && t > f.t) k = (t - f.t) / (n.t - f.t);
+    if (n && n.s === f.s && n.e && f.e && n.t - f.t <= maxGap && t > f.t) k = (t - f.t) / (n.t - f.t);
     const players = [];
     const next = k > 0 ? rowMap(n) : null;
     for (const r of f.p) {
@@ -1450,6 +1453,8 @@
       return;
     }
     frames = D.frames;
+    const hz = Number(D.source.sample_hz);
+    maxGap = 2.5 / (hz > 0 ? hz : 10);
     [W, H] = D.source.image_size;
     L = D.pitch.length;
     PW = D.pitch.width;
@@ -1483,7 +1488,7 @@
       if (params.get('autoplay') === '1') video.play().catch(() => {});
       render(true);
     }, { once: true });
-    window.__viewer = { seek, togglePlay, get duration() { return D.source.duration; } };
+    window.__viewer = { seek, togglePlay, stateAt, get duration() { return D.source.duration; } };
     loop();
   }
 

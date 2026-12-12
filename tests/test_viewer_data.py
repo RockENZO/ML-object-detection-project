@@ -140,6 +140,19 @@ class ViewerDataTests(unittest.TestCase):
             if not ref.startswith("http"):
                 self.assertTrue((WEB / ref).is_file(), ref)
 
+    def test_playback_interpolation_gap_follows_the_sample_rate(self):
+        # The analysis treats samples up to 2.5 intervals apart as continuous
+        # (stats._segments, insights.build, Possession max_gap). A fixed 0.25 s
+        # in the viewer stopped all interpolation below 4 Hz and bridged gaps the
+        # analysis splits above 10 Hz.
+        app = (WEB / "app.js").read_text()
+        state_at = app[app.index("function stateAt(") : app.index("function momentumAt(")]
+        self.assertIn("n.t - f.t <= maxGap", state_at)
+        self.assertNotRegex(state_at, r"n\.t - f\.t <= \d")
+        self.assertRegex(app, r"maxGap = 2\.5 / \(hz > 0 \? hz : 10\)")
+        self.assertRegex(app, r"const hz = Number\(D\.source\.sample_hz\)")
+        self.assertGreater(self.payload["source"]["sample_hz"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
