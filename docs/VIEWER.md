@@ -41,7 +41,7 @@ Three optional layers sit on the pitch. **Space control** colours the camera-vis
 
 ### Players
 
-Per tracked player: seconds visible, distance, average and peak speed (a one-second average, so one jittery step cannot set the record), and seconds above 20 and 25 km/h. Positions are smoothed over half a second, steps over 12 m/s are discarded as identity switches or calibration jumps, and nothing is carried across a camera cut or a gap. Figures count only the time a player is on camera, and a track can split in two when the tracker loses and re-finds a player, so treat distances as lower bounds rather than match totals.
+Per tracked player: seconds visible, distance, average and peak speed (a one-second average, so one jittery step cannot set the record), and seconds above 20 and 25 km/h on that same one-second average (a stretch on camera for less than a second adds distance but no time above either). Positions are smoothed over half a second, steps over 12 m/s are discarded as identity switches or calibration jumps, and nothing is carried across a camera cut or a gap. Figures count only the time a player is on camera, and a track can split in two when the tracker loses and re-finds a player, so treat distances as lower bounds rather than match totals.
 
 ### Detector card
 

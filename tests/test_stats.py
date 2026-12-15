@@ -110,6 +110,18 @@ class PlayerStatsTests(unittest.TestCase):
         self.assertGreater(row["distance_m"], 5)
         self.assertGreater(row["avg_kmh"], 5)
 
+    def test_time_above_thresholds_uses_the_same_one_second_mean_as_the_peak(self):
+        # A steady 2 m/s run, then, after a gap, a burst too short for a one-second mean
+        # whose raw steps are 8 m/s. The peak ignores the burst, so the time above
+        # 20 and 25 km/h must too, or the table shows sprint time with a walking peak.
+        steady = run(2.0, 5)
+        burst = [frame(6.0 + i / HZ, [[1, 0, 30.0 + 8.0 * i / HZ, 20.0, 1]]) for i in range(6)]
+        row = player_stats(steady + burst, HZ, 7)[0]
+        self.assertLess(row["peak_kmh"], 19.8)
+        self.assertEqual(row["high_speed_s"], 0.0)
+        self.assertEqual(row["sprint_s"], 0.0)
+        self.assertGreater(row["distance_m"], 10)  # the burst's distance still counts
+
     def test_output_is_json_serialisable(self):
         json.dumps(player_stats(run(3.0, 5), HZ, 5), allow_nan=False)
 
