@@ -97,11 +97,13 @@ def player_stats(frames, hz, duration):
             speed = np.hypot(np.diff(xs), np.diff(ys)) / np.where(dt > 0, dt, np.inf)
             distance += float(np.sum(speed * dt))
             # A one-second running mean keeps a single jittery step from becoming the "top speed".
+            # High-speed and sprint time use the same mean, so they never disagree with the peak:
+            # a segment shorter than the window has no such mean and adds no time above either.
             running = _smooth(speed, window) if len(speed) >= window else speed
             if len(speed) >= window:
                 peak = max(peak or 0.0, float(running.max()))
-            high += float(np.sum(dt[running >= HIGH_SPEED_MPS]))
-            sprint += float(np.sum(dt[running >= SPRINT_MPS]))
+                high += float(np.sum(dt[running >= HIGH_SPEED_MPS]))
+                sprint += float(np.sum(dt[running >= SPRINT_MPS]))
             for t, value in zip(times[1:], running):
                 index = min(seconds - 1, int(t))
                 if 0 <= index < seconds:
