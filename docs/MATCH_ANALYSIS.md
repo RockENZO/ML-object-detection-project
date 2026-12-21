@@ -83,7 +83,40 @@ python -m match_analysis evaluate --run artifacts/gsr-run \
   --annotations artifacts/gsr/annotations.json --partition partitions.json --output evaluation.json
 ```
 
-Deterministic source-match hashes allocate development (60%), validation (20%) and evaluation (20%) groups. All clips from one match stay together. For small deliberate studies, set `requested_partition` to development/validation/evaluation on each source before freezing. Conflicting choices within a source match are rejected. Existing partition/evaluation files cannot be overwritten. Hashes catch mutated video/labels. Expand the source manifest to enough independent matches in all partitions before certifying a release. A single public development clip is a diagnostic, never a final benchmark. Freeze event annotations after human review; keep final evaluation matches untouched by tuning.
+Deterministic source-match hashes allocate development (60%), validation (20%) and evaluation (20%) groups. All clips from one match stay together. For small deliberate studies, set `requested_partition` to development/validation/evaluation on each source before freezing. Conflicting choices within a source match are rejected. Existing partition/evaluation files cannot be overwritten. Evaluation compares the recorded video hash in the run signature with the partition and checks the supplied annotation bytes. Expand the source manifest to enough independent matches in all partitions before certifying a release. A single public development clip is a diagnostic, never a final benchmark. Freeze event annotations after human review; keep final evaluation matches untouched by tuning.
+
+### Replay a saved evaluation
+
+Keep the completed run directory, frozen partition, annotation file and report
+together. After the evaluation above, run this read-only check with the same
+code and environment.
+
+```bash
+python -m match_analysis verify-evaluation --run artifacts/gsr-run \
+  --annotations artifacts/gsr/annotations.json --partition partitions.json --report evaluation.json
+```
+
+The command recalculates metrics and gates, checks the complete JSON result
+independently of object key order, and prints the report SHA-256 and annotated
+frame count on success. A mismatch exits with code 2. For reports without
+`run_inputs_sha256`, retain the original and evaluate to a fresh path.
+A new report describes the inputs available now, not historical file contents.
+
+In `match_analysis/evaluation.py`, `_snapshot` and `_read_predictions` hash
+the bytes consumed by `_compute`. The report binds the annotation, partition,
+manifest, checkpoint, event log and each named shot, including unannotated
+frames. Whitespace changes to these files invalidate replay even if the scores
+stay identical. Duplicate frame indices, repeated JSON keys and empty shots
+abort scoring. Supplied sample and shot counts must agree with the files.
+Older runs missing those counts have weaker inventory checks.
+
+For B input bytes and S shot files, reading and hashing add O(B + S log S)
+expected work including filename sorting. The evaluator retains parsed frames
+and O(S) digests, streaming one shot line at a time. Matching costs are unchanged.
+Keep the run idle during scoring. Per-file hashes do not create a simultaneous
+snapshot or authenticate files edited together. Replay checks the evaluator
+source digest and results, not the full software environment. It does not open
+the original video or model, repeat inference or establish annotation quality.
 
 ### Annotation schema and metrics
 

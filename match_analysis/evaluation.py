@@ -10,7 +10,6 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from .hashing import digest
-from .summary import load_frames
 
 
 def freeze(sources, output):
@@ -134,25 +133,78 @@ def transition_metrics(truth, predicted, tolerance=1.0):
     }
 
 
-def evaluate(run, annotations, partition, output):
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON field in evaluation input")
+    return fields
+
+
+def _snapshot(path):
+    data = Path(path).read_bytes()
+    return json.loads(data, object_pairs_hook=_unique_fields), hashlib.sha256(data).hexdigest()
+
+
+def _require_count(metadata, field, actual):
+    # Older runs may lack the counts. Never silently ignore a supplied count.
+    if field in metadata and (type(metadata[field]) is not int or metadata[field] != actual):
+        raise ValueError(f"Run {field} count does not match saved predictions")
+
+
+def _read_predictions(run, checkpoint, manifest):
+    paths = sorted((run / "shots").glob("*.jsonl"))
+    _require_count(checkpoint, "shot", len(paths))
+    frames, hashes = {}, {}
+    for number, path in enumerate(paths):
+        if "shot" in checkpoint and path.name != f"{number:06d}.jsonl":
+            raise ValueError("Non-contiguous shot filenames")
+        checksum = hashlib.sha256()
+        empty = True
+        with path.open("rb") as stream:
+            for line in stream:
+                empty = False
+                checksum.update(line)
+                frame = json.loads(line, object_pairs_hook=_unique_fields)
+                index = frame.get("frame_index") if isinstance(frame, dict) else None
+                if type(index) is not int or index < 0 or index in frames:
+                    raise ValueError("Invalid or duplicate prediction frame index")
+                if "shot" in checkpoint and "shot" in frame:
+                    if type(frame["shot"]) is not int or frame["shot"] != number:
+                        raise ValueError("Frame belongs to a different shot")
+                frames[index] = frame
+        if empty:
+            raise ValueError("Empty prediction shot")
+        hashes[path.name] = checksum.hexdigest()
+    if not frames:
+        raise ValueError("No prediction frames")
+    for metadata in (checkpoint, manifest):
+        _require_count(metadata, "processed_samples", len(frames))
+    return frames, hashes
+
+
+def _compute(run, annotations, partition):
     run = Path(run)
-    output = Path(output)
-    gt = json.loads(Path(annotations).read_text())
-    manifest = json.loads((run / "manifest.json").read_text())
-    frozen = json.loads(Path(partition).read_text())
+    gt, annotation_hash = _snapshot(annotations)
+    manifest, manifest_hash = _snapshot(run / "manifest.json")
+    frozen, partition_hash = _snapshot(partition)
     clip = gt.get("clip_id")
-    source = next((r for r in frozen["sources"] if r["clip_id"] == clip), None)
-    if source is None or source.get("match_id") != gt.get("match_id"):
-        raise ValueError("Ground truth is not in frozen source matches")
-    if source.get("video_sha256") != manifest["signature"][
-        "video_sha256"
-    ] or source.get("annotations_sha256") != digest(annotations):
+    matches = [r for r in frozen["sources"] if r["clip_id"] == clip]
+    if len(matches) != 1 or matches[0].get("match_id") != gt.get("match_id"):
+        raise ValueError("Expected one matching clip in frozen source matches")
+    source = matches[0]
+    video_hash = source.get("video_sha256")
+    if (
+        not isinstance(video_hash, str)
+        or len(video_hash) != 64
+        or any(c not in "0123456789abcdef" for c in video_hash)
+        or video_hash != manifest["signature"].get("video_sha256")
+        or source.get("annotations_sha256") != annotation_hash
+    ):
         raise ValueError("Video or annotation hash does not match frozen partition")
-    if output.exists():
-        raise ValueError("Evaluation output exists; preserve the previous result")
-    if not json.loads((run / "checkpoint.json").read_text())["complete"]:
+    checkpoint, checkpoint_hash = _snapshot(run / "checkpoint.json")
+    if not isinstance(checkpoint, dict) or checkpoint.get("complete") is not True:
         raise ValueError("Finish or resume analysis before evaluating")
-    frames = {f["frame_index"]: f for f in load_frames(run)}
+    frames, shot_hashes = _read_predictions(run, checkpoint, manifest)
     pairs = Counter()
     role_pairs = Counter()
     role_correct = role_matches = 0
@@ -167,6 +219,8 @@ def evaluate(run, annotations, partition, output):
     team_pairs = Counter()
     pitch_possible = 0
     truth_frames = gt.get("frames", [])
+    if any(type(f.get("frame_index")) is not int or f["frame_index"] < 0 for f in truth_frames):
+        raise ValueError("Invalid annotation frame index")
     if len({f["frame_index"] for f in truth_frames}) != len(truth_frames):
         raise ValueError("Duplicate annotation frames")
     for truth in truth_frames:
@@ -265,7 +319,7 @@ def evaluate(run, annotations, partition, output):
         role_counts = np.array([[role_pairs[(a, b)] for b in tracks] for a in ids])
         rows, cols = linear_sum_assignment(-role_counts)
         role_idtp = int(role_counts[rows, cols].sum())
-    predicted_events = json.loads((run / "events.json").read_text())
+    predicted_events, events_hash = _snapshot(run / "events.json")
     if gt.get("transitions_use_ground_truth_team_labels"):
         predicted_events = [
             {
@@ -333,8 +387,14 @@ def evaluate(run, annotations, partition, output):
         "clip_id": clip,
         "match_id": source["match_id"],
         "evaluation_code_sha256": digest(__file__),
-        "annotation_sha256": digest(annotations),
-        "partition_sha256": digest(partition),
+        "annotation_sha256": annotation_hash,
+        "partition_sha256": partition_hash,
+        "run_inputs_sha256": {
+            "manifest": manifest_hash,
+            "checkpoint": checkpoint_hash,
+            "events": events_hash,
+            "shots": shot_hashes,
+        },
         "run_signature": manifest["signature"],
         "annotated_frames": len(sampled),
         "metrics": metrics,
@@ -345,5 +405,37 @@ def evaluate(run, annotations, partition, output):
             "Missing labels remain unmeasured; ball-action labels do not imply possession-change ground truth.",
         ],
     }
-    output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     return result
+
+
+def evaluate(run, annotations, partition, output):
+    output = Path(output)
+    if output.exists():
+        raise ValueError("Evaluation output exists; preserve the previous result")
+    result = _compute(run, annotations, partition)
+    serialized = json.dumps(result, indent=2, allow_nan=False) + "\n"
+    try:
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(serialized)
+    except FileExistsError as error:
+        raise ValueError("Evaluation output exists; preserve the previous result") from error
+    return result
+
+
+def verify_evaluation(run, annotations, partition, report):
+    """Replay scoring without inference or writing any files."""
+    saved, report_hash = _snapshot(report)
+    if not isinstance(saved, dict) or "run_inputs_sha256" not in saved:
+        raise ValueError("Report lacks run input hashes. Evaluate to a new file first.")
+    replay = _compute(run, annotations, partition)
+    # Compare JSON types too: Python equality would accept True in place of 1.
+    for field in ("evaluation_code_sha256", "partition_sha256", "annotation_sha256",
+                  "run_inputs_sha256"):
+        if saved.get(field) != replay[field]:
+            raise ValueError(f"Evaluation provenance mismatch: {field}")
+    if json.dumps(saved, sort_keys=True, allow_nan=False) != json.dumps(
+        replay, sort_keys=True, allow_nan=False
+    ):
+        raise ValueError("Evaluation report differs from replay")
+    return {"consistent": True, "report_sha256": report_hash,
+            "annotated_frames": replay["annotated_frames"]}

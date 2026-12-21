@@ -340,6 +340,26 @@ class RecoveryTests(unittest.TestCase):
             )
             self.assertEqual(resumed, clean)
             self.assertEqual(resumed["sampled_frames"], 30)
+
+            # Replay the actual two-shot output after a resume, without decoding again.
+            from match_analysis.evaluation import evaluate, verify_evaluation
+
+            labels = root / "labels.json"
+            labels.write_text(json.dumps({
+                "clip_id": "resume", "match_id": "synthetic", "frames": [{"frame_index": 0}]
+            }))
+            sources = root / "sources.json"
+            sources.write_text(json.dumps([{
+                "clip_id": "resume", "match_id": "synthetic",
+                "video": str(video), "annotations": str(labels),
+            }]))
+            partition = root / "partition.json"
+            freeze(sources, partition)
+            inputs = root / "interrupted", labels, partition, root / "evaluation.json"
+            report = evaluate(*inputs)
+            self.assertEqual(len(report["run_inputs_sha256"]["shots"]), 2)
+            self.assertTrue(verify_evaluation(*inputs)["consistent"])
+
             self.assertEqual(
                 list((root / "interrupted/shots").glob("*.jsonl")).__len__(), 2
             )
