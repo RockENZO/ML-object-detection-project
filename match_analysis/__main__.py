@@ -1,4 +1,4 @@
-"""Portable commands: python -m match_analysis analyze/evaluate/freeze/export-viewer."""
+"""Portable commands: python -m match_analysis analyze/evaluate/verify-evaluation/freeze/export-viewer."""
 
 import argparse
 import json
@@ -24,10 +24,10 @@ def main(argv=None):
     analysis.add_argument("--device", default="cpu", help="cpu, mps or CUDA device 0")
     analysis.add_argument("--resume", action="store_true")
     analysis.add_argument("--max-seconds", type=float)
-    evaluation = subs.add_parser("evaluate")
-    for name in ("run", "annotations", "output"):
-        evaluation.add_argument("--" + name, required=True, type=Path)
-    evaluation.add_argument("--partition", required=True, type=Path)
+    for command, target in (("evaluate", "output"), ("verify-evaluation", "report")):
+        evaluation = subs.add_parser(command)
+        for name in ("run", "annotations", "partition", target):
+            evaluation.add_argument("--" + name, required=True, type=Path)
     freeze = subs.add_parser("freeze")
     freeze.add_argument("--sources", required=True, type=Path)
     freeze.add_argument("--output", required=True, type=Path)
@@ -110,6 +110,10 @@ def main(argv=None):
             from .evaluation import freeze
 
             result = freeze(args.sources, args.output)
+        elif args.command == "verify-evaluation":
+            from .evaluation import verify_evaluation
+
+            result = verify_evaluation(args.run, args.annotations, args.partition, args.report)
         else:
             from .evaluation import evaluate
 

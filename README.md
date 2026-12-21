@@ -4,6 +4,8 @@ An experimental offline pipeline now adds shot-local BoT-SORT tracking, pinned P
 
 See [setup, commands, artifact schema and evaluation protocol](docs/MATCH_ANALYSIS.md), [cloud notebook](notebooks/football_analysis_colab.ipynb) and [measured development results](docs/match_analysis_results.json) / [broadcast coaching iteration](docs/coaching_iteration_results.json). Accuracy targets are release gates; unmeasured or unmet gates remain experimental. No complete official match-statistics or named-player claims are made.
 
+Use [offline evaluation replay](docs/MATCH_ANALYSIS.md#replay-a-saved-evaluation) to check a saved score against its annotated frames, event log and frozen partition without running inference again.
+
 ## Match momentum viewer
 
 ![Viewer walkthrough](docs/viewer-demo.gif)
