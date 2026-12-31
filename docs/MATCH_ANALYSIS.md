@@ -139,6 +139,42 @@ This is schema illustration, not match evidence. Frame indices must match the sa
 
 Tracking IDF1 uses global identity assignment from compatible person image boxes independent of role at IoU >=0.5. Role-sensitive legacy IDF1 and matched role accuracy are reported separately; changing this definition is not a model improvement. Team accuracy uses assigned matched players and reports assignment coverage. Median player pitch error reports mapped-match coverage. Raw detector and filtered observed-ball image precision/recall use IoU >=0.5 and are reported separately. Segmentation confusion counts and possession coverage require independent eligible/replay labels. Possession changes use one-to-one team-direction matching within +/-1 second, reporting precision, recall and timestamp MAE. This is the documented repository protocol, **not official SoccerNet GS-HOTA**. Aggregate independent source matches, report abstention/missing coverage and inspect failures.
 
+### Sparse identity assignment
+
+`match_analysis/evaluation.py::identity_matches` computes the maximum total
+frame count across one-to-one identity pairs, separately for geometry and
+role-sensitive tracking. A shot-local tracker can produce many IDs that never
+overlap most annotated people. For G ground-truth identities, P tracks and E
+positive overlap pairs, the old matrix required G × P entries. The new CSR
+graph and index maps use O(E + G + P) space. Solver time depends on the
+overlap pattern. A densely connected graph may cost more than the old matrix.
+
+The smaller side forms the rows. Each row can take a private dummy column
+worth one or a real edge worth count + 1. This avoids explicit sparse zeros.
+Every full matching adds the same one per row. Subtracting that constant
+recovers the maximum count, even when leaving someone unmatched beats two
+weak matches. IDs without edges contribute zero and still count in the
+original IDF1 denominator. Ties may change the pairing but only totals are used.
+
+From the repository root with NumPy and SciPy installed:
+
+```sh
+python -m tools.benchmark_identity --size 600
+python -m unittest tests.test_identity_assignment
+```
+
+On arm64, Python 3.12, NumPy 2.2.6 and SciPy 1.15.3, the synthetic ring
+(600 identities per side, 1,200 edges) yielded IDTP 6,000 for both methods.
+Median of five warm calls was 28.164 ms dense and 0.563 ms sparse.
+Separate tracemalloc peaks were 8,664,160 and 242,664 bytes respectively.
+These measure only assignment on precomputed counts, exclude some native
+allocations and say nothing about video throughput or accuracy. The tests
+compare 300 seeded graphs to the dense reference. Replay checks the evaluator
+hash, so keep the original code revision for historical reports and use a
+fresh output path when evaluating with changed code.
+
+### Release gates
+
 Release targets: IDF1 >=0.75; assigned team accuracy >=90%; median player pitch error <=2 m; change precision >=0.85 and recall >=0.70 at +/-1 second. Missing or unmet metrics keep the release experimental. Do not update resume/profile accuracy or full-match runtime claims until independent results support them.
 
 ## Verification and outstanding gates

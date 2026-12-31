@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import min_weight_full_bipartite_matching
 
 from .hashing import digest
 
@@ -104,6 +106,31 @@ def match_boxes(truth, predicted, role_sensitive=True):
     weights = np.where(valid, bonus + scores, 0.0)
     rows, cols = linear_sum_assignment(-weights)
     return [(int(a), int(b)) for a, b in zip(rows, cols) if valid[a, b]]
+
+
+def identity_matches(pairs):
+    """Maximum total compatible frames, allowing unmatched identities on either side."""
+    if not pairs:
+        return 0
+    ids, tracks = {}, {}
+    rows, cols, weights = [], [], []
+    for (a, b), count in pairs.items():
+        rows.append(ids.setdefault(a, len(ids)))
+        cols.append(tracks.setdefault(b, len(tracks)))
+        weights.append(count + 1)
+    n, m = len(ids), len(tracks)
+    if n > m:
+        rows, cols = cols, rows
+        n, m = m, n
+
+    # Sparse zero means no edge. Give each row a private unmatched option
+    # and shift every weight by one, adding exactly n to every feasible total.
+    rows.extend(range(n))
+    cols.extend(range(m, m + n))
+    weights.extend([1] * n)
+    graph = csr_matrix((weights, (rows, cols)), shape=(n, m + n))
+    left, right = min_weight_full_bipartite_matching(graph, maximize=True)
+    return int(graph[left, right].sum()) - n
 
 
 def transition_metrics(truth, predicted, tolerance=1.0):
@@ -306,19 +333,9 @@ def _compute(run, annotations, partition):
                 key=lambda m: sum(n for (p, g), n in team_pairs.items() if m[p] == g),
             )
             teamright = sum(n for (p, g), n in team_pairs.items() if mapping[p] == g)
-    ids = sorted({a for a, b in pairs})
-    tracks = sorted({b for a, b in pairs})
-    idtp = 0
-    if ids and tracks:
-        counts = np.array([[pairs[(a, b)] for b in tracks] for a in ids])
-        rows, cols = linear_sum_assignment(-counts)
-        idtp = int(counts[rows, cols].sum())
+    idtp = identity_matches(pairs)
     idf1 = 2 * idtp / (ngt + npred) if ngt + npred else None
-    role_idtp = 0
-    if ids and tracks:
-        role_counts = np.array([[role_pairs[(a, b)] for b in tracks] for a in ids])
-        rows, cols = linear_sum_assignment(-role_counts)
-        role_idtp = int(role_counts[rows, cols].sum())
+    role_idtp = identity_matches(role_pairs)
     predicted_events, events_hash = _snapshot(run / "events.json")
     if gt.get("transitions_use_ground_truth_team_labels"):
         predicted_events = [
