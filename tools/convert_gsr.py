@@ -29,6 +29,7 @@ def convert(labels, video, output):
         while next_due <= t + 1e-8:
             next_due += 0.1
         people = []
+        seen = set()
         ball = None
         for row in by_image.get(image["image_id"], []):
             box = row.get("bbox_image")
@@ -45,6 +46,14 @@ def convert(labels, video, output):
                     and 0 <= point[1] <= 68
                 ):
                     xy = point
+            if role != "ball":
+                track = row.get("track_id")
+                if type(track) not in (int, str) or not str(track).strip():
+                    raise ValueError(f"Invalid person ID in GSR frame {index}")
+                key = str(track).strip()
+                if key in seen:
+                    raise ValueError(f"Duplicate person ID in GSR frame {index}")
+                seen.add(key)
             record = {
                 "id": str(row["track_id"]),
                 "role": role,

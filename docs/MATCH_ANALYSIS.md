@@ -139,6 +139,25 @@ This is schema illustration, not match evidence. Frame indices must match the sa
 
 Tracking IDF1 uses global identity assignment from compatible person image boxes independent of role at IoU >=0.5. Role-sensitive legacy IDF1 and matched role accuracy are reported separately; changing this definition is not a model improvement. Team accuracy uses assigned matched players and reports assignment coverage. Median player pitch error reports mapped-match coverage. Raw detector and filtered observed-ball image precision/recall use IoU >=0.5 and are reported separately. Segmentation confusion counts and possession coverage require independent eligible/replay labels. Possession changes use one-to-one team-direction matching within +/-1 second, reporting precision, recall and timestamp MAE. This is the documented repository protocol, **not official SoccerNet GS-HOTA**. Aggregate independent source matches, report abstention/missing coverage and inspect failures.
 
+### Person records used for scoring
+
+When a frame has a `people` annotation, each annotated person and each
+observed track must have a nonblank role, a finite positive-area
+`[left, top, right, bottom]` box and a unique ID on its own side of that
+frame. Integer and string IDs compare as trimmed text, so `7` and `" 7 "`
+refer to the same person. Reuse across frames is expected. Motion estimates
+marked `predicted` stay outside the score. Omitting `people` leaves the frame
+unscored for tracking, while an empty list explicitly labels zero people.
+
+`tools/convert_gsr.py` checks person IDs on sampled source frames before
+writing labels. In `match_analysis/evaluation.py`, `_scored_people` checks
+both sides before counting overlap pairs during evaluation and replay.
+Without uniqueness a single pair could receive several hits in one frame
+and produce IDF1 above one. Validation takes linear expected time and
+temporary space in the frame's person count. Correct the named frame in
+the source data and regenerate affected artifacts, keeping the previous
+partition and reports for comparison. Never silently discard a duplicate.
+
 ### Sparse identity assignment
 
 `match_analysis/evaluation.py::identity_matches` computes the maximum total
