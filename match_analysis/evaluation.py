@@ -209,6 +209,40 @@ def _read_predictions(run, checkpoint, manifest):
     return frames, hashes
 
 
+def _scored_people(people, index, *, predictions=False):
+    """Validate frame-local identities before accumulating any pair counts."""
+    side = "prediction" if predictions else "annotation"
+    context = f"{side} frame {index}"
+    if not isinstance(people, list):
+        raise ValueError(f"Expected people list in {context}")
+    seen = set()
+    scored = []
+    for person in people:
+        if not isinstance(person, dict):
+            raise ValueError(f"Invalid person in {context}")
+        if predictions:
+            if person.get("observation") == "predicted":
+                continue
+            if person.get("observation") != "observed":
+                raise ValueError(f"Invalid person observation in {context}")
+        identity = person.get("id")
+        if type(identity) not in (int, str) or not str(identity).strip():
+            raise ValueError(f"Invalid person ID in {context}")
+        key = str(identity).strip()
+        if key in seen:
+            raise ValueError(f"Duplicate person ID in {context}")
+        seen.add(key)
+        if not isinstance(person.get("role"), str) or not person["role"].strip():
+            raise ValueError(f"Invalid person role in {context}")
+        box = person.get("bbox")
+        if (not isinstance(box, list) or len(box) != 4
+                or not all(type(v) in (int, float) and -math.inf < v < math.inf for v in box)
+                or box[0] >= box[2] or box[1] >= box[3]):
+            raise ValueError(f"Invalid person box in {context}")
+        scored.append({**person, "id": key})
+    return scored
+
+
 def _compute(run, annotations, partition):
     run = Path(run)
     gt, annotation_hash = _snapshot(annotations)
@@ -258,21 +292,17 @@ def _compute(run, annotations, partition):
             )
         prediction = frames[index]
         sampled.append(prediction)
-        actual = truth.get("people", [])
-        observed = [
-            p
-            for p in prediction["people"]
-            if p["observation"] == "observed" and p.get("bbox")
-        ]
         if "people" in truth:
+            actual = _scored_people(truth["people"], index)
+            observed = _scored_people(prediction.get("people"), index, predictions=True)
             ngt += len(actual)
             npred += len(observed)
             for a in actual:
                 for b in observed:
                     if iou(a["bbox"], b["bbox"]) >= 0.5:
                         if a["role"] == b["role"]:
-                            role_pairs[(str(a["id"]), b["id"])] += 1
-                        pairs[(str(a["id"]), b["id"])] += 1
+                            role_pairs[(a["id"], b["id"])] += 1
+                        pairs[(a["id"], b["id"])] += 1
             for i, j in match_boxes(actual, observed, role_sensitive=False):
                 a, b = actual[i], observed[j]
                 role_matches += 1

@@ -149,3 +149,78 @@ class ReplayTests(unittest.TestCase):
         with patch.object(Path, "open", race), self.assertRaisesRegex(ValueError, "output exists"):
             evaluate(*self.inputs)
         self.assertEqual(self.report.read_text(), "other result")
+
+    def set_people(self, actual, observed, index=0):
+        labels = json.loads(self.annotations.read_text())
+        labels["frames"] = [f for f in labels["frames"] if f["frame_index"] != index]
+        labels["frames"].append({"frame_index": index, "people": actual})
+        write(self.annotations, labels)
+        self.partition.unlink()
+        freeze(self.partition.parent / "sources.json", self.partition)
+        write(self.shot.with_name(f"{index:06d}.jsonl"), {
+            "frame_index": index, "shot": index, "people": observed,
+        })
+
+    def test_repeated_person_cannot_inflate_idf1(self):
+        person = {"id": 7, "role": "player", "bbox": [0, 0, 10, 20]}
+        track = dict(person, observation="observed")
+        for truth, output, side in [
+            ([person, person], [track, track], "annotation"),
+            ([person, dict(person, id=" 7 ", role="referee")], [track], "annotation"),
+            ([person], [track, dict(track, id="7")], "prediction"),
+        ]:
+            self.set_people(truth, output)
+            with self.subTest(side=side), self.assertRaisesRegex(
+                ValueError, f"Duplicate person ID in {side} frame 0"
+            ):
+                evaluate(*self.inputs)
+            self.assertFalse(self.report.exists())
+
+    def test_reuse_across_frames_and_ignore_motion_estimates(self):
+        person = {"id": 1, "role": "player", "bbox": [0, 0, 10, 20]}
+        estimated = {"observation": "predicted", "id": "other", "bbox": None}
+        for i, track_id in enumerate([7, "7"]):
+            self.set_people([person], [dict(person, id=track_id, observation="observed"), estimated], i)
+        metrics = evaluate(*self.inputs)["metrics"]
+        self.assertEqual(metrics["identity_counts"], {"IDTP": 2, "IDFP": 0, "IDFN": 0})
+        self.assertEqual(metrics["tracking_idf1"], 1)
+        self.assertTrue(verify_evaluation(*self.inputs)["consistent"])
+
+    def test_invalid_person_fields_do_not_silently_change_denominators(self):
+        person = {"id": 0, "role": "player", "bbox": [0, 0, 10, 20]}
+        track = dict(person, observation="observed")
+        for bad in [{"id": None}, {"id": False}, {"id": " "}, {"id": 1.5},
+                    {"role": ""}, {"bbox": None}, {"bbox": [0, 0, 0, 20]},
+                    {"bbox": [0, 0, True, 20]}, {"bbox": [0, 0, float("inf"), 20]},
+                    {"observation": "typo"}]:
+            self.set_people([person], [dict(track, **bad)])
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "prediction frame 0"):
+                evaluate(*self.inputs)
+            self.assertFalse(self.report.exists())
+
+    def test_replay_rejects_duplicate_in_changed_shot_without_rewriting_report(self):
+        person = {"id": 0, "role": "player", "bbox": [0, 0, 10, 20]}
+        track = dict(person, observation="observed")
+        self.set_people([person], [track])
+        evaluate(*self.inputs)
+        before = self.report.read_bytes()
+        write(self.shot, {"frame_index": 0, "shot": 0, "people": [track, track]})
+        with self.assertRaisesRegex(ValueError, "Duplicate person ID"):
+            verify_evaluation(*self.inputs)
+        self.assertEqual(self.report.read_bytes(), before)
+
+    def test_gsr_conversion_rejects_missing_and_duplicate_track_ids(self):
+        from tools.convert_gsr import convert
+
+        root = self.partition.parent
+        row = {"image_id": 1, "track_id": 1, "attributes": {"role": "player"},
+               "bbox_image": {"x": 1, "y": 2, "w": 10, "h": 12}}
+        for identity in [None, False, "1"]:
+            write(root / "gsr.json", {
+                "info": {"version": 1.3, "frame_rate": 25, "name": "fixture", "game_id": "1"},
+                "images": [{"image_id": 1, "file_name": "000001.jpg"}],
+                "annotations": [row, dict(row, track_id=identity)],
+            })
+            with self.subTest(identity=identity), self.assertRaisesRegex(ValueError, "GSR frame 0"):
+                convert(root / "gsr.json", root / "video", root / "converted.json")
+            self.assertFalse((root / "converted.json").exists())
